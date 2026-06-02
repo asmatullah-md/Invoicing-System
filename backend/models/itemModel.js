@@ -5,12 +5,19 @@ const itemSchema = new mongoose.Schema(
     name: {
       type: String,
       required: [true, "Product name is required"],
-      trime: true,
+      trim: true,
     },
     sku: {
       type: String,
       required: true,
-      unique: true,
+      unique: [true, "Unique SKU identifier is required"],
+      trim: true,
+      uppercase: true,
+    },
+    barcode: { type: String, unique: true, sparse: true, trim: true },
+    category: {
+      type: String,
+      required: [true, "Product category is required"],
       trim: true,
     },
     price: {
@@ -22,6 +29,11 @@ const itemSchema = new mongoose.Schema(
       type: String,
       required: [true, "HSN/SAC code is required"],
       trim: true,
+    },
+    gstRate: {
+      type: Number,
+      required: [true, "GST percentage slab is required"],
+      default: 18,
     },
     stock: {
       type: Number,
@@ -35,6 +47,7 @@ const itemSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+itemSchema.index({ name: "text", sku: "text", barcode: "text", category: "text" }); //beneficial for filtered search
 
 const Item = mongoose.model("Item", itemSchema);
 export default Item;
