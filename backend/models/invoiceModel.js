@@ -1,62 +1,69 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
-// Line items sub-schema embedded directly inside parent document array
 const invoiceItemSchema = new mongoose.Schema({
-  itemID: {
+  productId: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'Item',
-    required: [true, 'Item reference is required'],
+    ref: "Item",
+    required: true,
   },
+  name: { type: String, required: true },
+  hsnCode: { type: String, required: true },
   quantity: {
     type: Number,
-    required: [true, 'Quantity is required'],
-    min: [1, 'Quantity must be at least 1'],
+    required: true,
+    min: [1, "Quantity cannot be less than 1"],
   },
-  priceAtPurchase: {
-    type: Number,
-    required: [true, 'Price capture at point of sale is required'],
-  },
+  price: { type: Number, required: true, min: [0, "Price cannot be negative"] },
+  gstRate: { type: Number, required: true },
+  taxableAmount: { type: Number, required: true },
+  gstAmount: { type: Number, required: true },
+  totalAmount: { type: Number, required: true },
 });
 
 const invoiceSchema = new mongoose.Schema(
   {
-    invoiceNo: {
-      type: Number,
-      required: [true, 'Invoice auto-number generation tracking required'],
+    invoiceNumber: {
+      type: String,
+      required: true,
       unique: true,
+      uppercase: true,
+      trim: true,
     },
-    customerID: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Customer',
-      required: [true, 'Target customer reference is required'],
+    customer: {
+      customerId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Customer",
+        required: true,
+      },
+      name: { type: String, required: true },
+      gstin: { type: String, required: true, uppercase: true },
+      state: { type: String, required: true },
     },
-    invoiceDate: {
-      type: Date,
-      default: Date.now,
-    },
-    taxRate: {
-      type: Number,
-      required: [true, 'Base tax rate percentage required'],
-      default: 0,
-    },
-    taxDetails: {
-      cgst: { type: Number, default: 0 },
-      sgst: { type: Number, default: 0 },
-      igst: { type: Number, default: 0 },
-    },
-    totalAmount: {
-      type: Number,
-      required: [true, 'Computed total amount summary required'],
+    items: [invoiceItemSchema],
+    summary: {
+      totalTaxableAmount: { type: Number, required: true, default: 0 },
+      totalCGST: { type: Number, required: true, default: 0 },
+      totalSGST: { type: Number, required: true, default: 0 },
+      totalIGST: { type: Number, required: true, default: 0 },
+      totalGST: { type: Number, required: true, default: 0 },
+      grandTotal: { type: Number, required: true, default: 0 },
     },
     status: {
       type: String,
-      enum: ['Paid', 'Partially Paid', 'Unpaid', 'Refunded'],
-      default: 'Unpaid',
+      enum: ["Unpaid", "Partially Paid", "Paid", "Cancelled"],
+      default: "Unpaid",
     },
-    items: [invoiceItemSchema], // Embedded array array layout
+    dueDate: { type: Date, required: true },
+    qrCodeUrl:{type:String,trim:true},
+    isRecurring:{type:Boolean,default:false},
+    recurringConfig:{
+      frequency:{type:String,enum:["Monthly","Quarterly","Annually","None"],default:"None"},
+      nextGenerationDate:{type:Date},
+      endByDate:{type:Date}
+    }
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
-const Invoice = mongoose.model('Invoice', invoiceSchema);
+const Invoice = mongoose.model("Invoice", invoiceSchema);
 export default Invoice;
