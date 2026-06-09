@@ -3,7 +3,10 @@ import dotenv from "dotenv";
 import cors from "cors";
 import connectDB from "./config/db.js";
 import { processRecurringInvoicesEngine } from "./controllers/invoiceController.js";
-import cron from 'node-cron';
+import cron from "node-cron";
+import swaggerUi from "swagger-ui-express";
+import swaggerSpec from "./config/swagger.js";
+
 dotenv.config();
 connectDB();
 
@@ -25,12 +28,16 @@ import paymentRoutes from "./routes/paymentRoutes.js";
 import customerRoutes from "./routes/customerRoutes.js";
 import itemRoutes from "./routes/itemRoutes.js";
 import invoiceRoutes from "./routes/invoiceRoutes.js";
+import inventoryRoutes from "./routes/inventoryRoutes.js";
 
 app.use("/api/users", userRoutes);
 app.use("/api/customers", customerRoutes);
 app.use("/api/items", itemRoutes);
 app.use("/api/invoices", invoiceRoutes);
 app.use("/api/payments", paymentRoutes);
+app.use("/api/inventory", inventoryRoutes);
+app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+console.log("📖 API Docs available at http://localhost:5000/api-docs");
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
