@@ -184,7 +184,6 @@ router
   .route("/:id/cancel")
   .patch(protect, authorizeRoles("Admin", "Manager"), cancelInvoice);
 
-
 /**
  * @openapi
  * /api/invoices/{id}/download:
@@ -327,5 +326,7 @@ router
  *       500:
  *         description: Server Error.
  */
-router.route("/mail/inbox").get(protect,authorizeRoles("Admin","Manager"),fetchIncomingEmails)
+router
+  .route("/mail/inbox")
+  .get(protect, authorizeRoles("Admin", "Manager"), fetchIncomingEmails);
 export default router;

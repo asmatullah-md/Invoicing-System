@@ -29,6 +29,7 @@ import customerRoutes from "./routes/customerRoutes.js";
 import itemRoutes from "./routes/itemRoutes.js";
 import invoiceRoutes from "./routes/invoiceRoutes.js";
 import inventoryRoutes from "./routes/inventoryRoutes.js";
+import dashboardRoutes from "./routes/dashboardRoutes.js"
 
 app.use("/api/users", userRoutes);
 app.use("/api/customers", customerRoutes);
@@ -36,6 +37,7 @@ app.use("/api/items", itemRoutes);
 app.use("/api/invoices", invoiceRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/inventory", inventoryRoutes);
+app.use('/api/dashboard',dashboardRoutes)
 app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 console.log("📖 API Docs available at http://localhost:5000/api-docs");
 

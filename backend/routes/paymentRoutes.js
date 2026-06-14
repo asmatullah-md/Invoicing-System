@@ -4,11 +4,14 @@ import {
   getInvoicePaymentHistory,
   processPaymentRefund,
   triggerPaymentReminder,
+  getAllPayments
 } from "../controllers/paymentController.js";
 import { protect, authorizeRoles } from "../middleware/authMiddleware.js";
 const router = express.Router();
 
-
+router
+  .route("/")
+  .get(protect, authorizeRoles("Admin", "Manager", "Accountant"), getAllPayments);
 /**
  * @openapi
  * /api/payments/record:

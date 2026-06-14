@@ -47,7 +47,12 @@ const itemSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
-itemSchema.index({ name: "text", sku: "text", barcode: "text", category: "text" }); //beneficial for filtered search
+itemSchema.index({
+  name: "text",
+  sku: "text",
+  barcode: "text",
+  category: "text",
+}); //beneficial for filtered search
 
 const Item = mongoose.model("Item", itemSchema);
 export default Item;

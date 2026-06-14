@@ -2,6 +2,7 @@ import Item from "../models/itemModel.js";
 import InventoryLog from "../models/inventoryLogModel.js";
 import mongoose from "mongoose";
 import nodemailer from "nodemailer";
+import User from "../models/userModel.js";
 
 export const processStockMovement = async (req, res) => {
   const session = await mongoose.startSession();
@@ -107,19 +108,40 @@ export const processStockMovement = async (req, res) => {
 
 export const getProductInventoryLogs = async (req, res) => {
   try {
-    const { productid } = req.params;
+    const { productId } = req.params;
     const { warehouse } = req.query;
-    let filter = { productId };
+
+    // 1. Safety Guard: Validate if the incoming string is a valid 24-character ObjectId
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(400).json({ 
+        success: false, 
+        message: `Invalid Product ID format requested: ${productId}` 
+      });
+    }
+
+    // 2. Build out query filter properties
+    let filter = { productId: new mongoose.Types.ObjectId(productId) };
     if (warehouse) filter.warehouseName = warehouse;
 
-    const logs = (await InventoryLog.find(filter))
-      .toSorted({ createdAt: -1 })
-      .populate("PerformedBy", "name email");
-    return res
-      .status(200)
-      .json({ success: true, count: logs.length, data: logs });
+    // 3. Execute the database lookups
+    const logs = await InventoryLog.find(filter)
+      .sort({ createdAt: -1 })
+      .populate("performedBy", "name email");
+
+    return res.status(200).json({ 
+      success: true, 
+      count: logs.length, 
+      data: logs 
+    });
+
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    // 🔥 CRITICAL: This will print the exact stack trace in your terminal window running Node/Nodemon
+    console.error("❌ [Backend Inventory Logs Error Stack]:", error);
+    
+    return res.status(500).json({ 
+      success: false,
+      message: error.message 
+    });
   }
 };
 const triggerLowStockEmailAlert = async (product) => {

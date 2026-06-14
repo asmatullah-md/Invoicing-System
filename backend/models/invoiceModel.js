@@ -54,13 +54,17 @@ const invoiceSchema = new mongoose.Schema(
       default: "Unpaid",
     },
     dueDate: { type: Date, required: true },
-    qrCodeUrl:{type:String,trim:true},
-    isRecurring:{type:Boolean,default:false},
-    recurringConfig:{
-      frequency:{type:String,enum:["Monthly","Quarterly","Annually","None"],default:"None"},
-      nextGenerationDate:{type:Date},
-      endByDate:{type:Date}
-    }
+    qrCodeUrl: { type: String, trim: true },
+    isRecurring: { type: Boolean, default: false },
+    recurringConfig: {
+      frequency: {
+        type: String,
+        enum: ["Monthly", "Quarterly", "Annually", "None"],
+        default: "None",
+      },
+      nextGenerationDate: { type: Date },
+      endByDate: { type: Date },
+    },
   },
   { timestamps: true },
 );

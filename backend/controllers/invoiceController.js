@@ -12,27 +12,46 @@ import { ImapFlow } from "imapflow";
 // 🏢 Set this to the legal STATE name for accurate GST logic evaluations
 const COMPANY_STATE = "West Bengal";
 
+// Standard Statutory Indian GST State Code Prefix Map for dynamic state decoding
+const GST_STATE_CODES = {
+  "01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh",
+  "05": "Uttarakhand", "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh",
+  "10": "Bihar", "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur",
+  "15": "Mizoram", "16": "Tripura", "17": "Meghalaya", "18": "Assam", "19": "West Bengal",
+  "20": "Jharkhand", "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh",
+  "24": "Gujarat", "26": "Dadra and Nagar Haveli and Daman and Diu", "27": "Maharashtra",
+  "29": "Karnataka", "30": "Goa", "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu",
+  "34": "Puducherry", "35": "Andaman and Nicobar Islands", "36": "Telangana", "37": "Andhra Pradesh",
+  "38": "Ladakh"
+};
+
 export const createInvoice = async (req, res) => {
   const session = await mongoose.startSession();
   session.startTransaction();
 
   try {
-    const { customerId, itemsInput, dueDate } = req.body;
+    const { customerId, itemsInput, dueDate, sendEmailNotification } = req.body;
+    
     if (!itemsInput || !Array.isArray(itemsInput) || itemsInput.length === 0) {
       return res
         .status(400)
         .json({ message: "Please provide an itemsInput array." });
     }
 
-    const customerProfile =
-      await Customer.findById(customerId).session(session);
+    const customerProfile = await Customer.findById(customerId).session(session);
     if (!customerProfile) {
       return res.status(404).json({ message: "Customer profile not found." });
     }
 
-    const isSameState =
-      customerProfile.billingAddress.state.trim().toLowerCase() ===
-      COMPANY_STATE.trim().toLowerCase();
+    // 🔍 OPTIMIZED STATE MATCH CHECK: Check client-sent state, fallback to DB, or decode via GSTIN prefix
+    let resolvedCustomerState = req.body.customer?.state || req.body.customerDetails?.state || customerProfile.billingAddress?.state;
+    
+    if (!resolvedCustomerState || resolvedCustomerState === "Not Configured") {
+      const statePrefix = customerProfile.gstin ? customerProfile.gstin.substring(0, 2) : "";
+      resolvedCustomerState = GST_STATE_CODES[statePrefix] || COMPANY_STATE;
+    }
+
+    const isSameState = resolvedCustomerState.trim().toLowerCase() === COMPANY_STATE.trim().toLowerCase();
 
     let totalTaxableAmount = 0;
     let totalCGST = 0;
@@ -42,9 +61,8 @@ export const createInvoice = async (req, res) => {
     let processedItems = [];
     let stockAdjustmentList = [];
 
-    // ✅ FIX 1 & 2: Loop now encapsulates all line-item processing logic cleanly
     for (const inputItem of itemsInput) {
-      const product = await Item.findById(inputItem.productId).session(session); // Fixed typo from inputItems to inputItem
+      const product = await Item.findById(inputItem.productId).session(session);
 
       if (!product) {
         throw new Error(
@@ -59,9 +77,7 @@ export const createInvoice = async (req, res) => {
       );
       const totalAmount = Number((taxableAmount + gstAmount).toFixed(2));
 
-      let cgst = 0,
-        sgst = 0,
-        igst = 0;
+      let cgst = 0, sgst = 0, igst = 0;
 
       if (isSameState) {
         cgst = Number((gstAmount / 2).toFixed(2));
@@ -92,15 +108,13 @@ export const createInvoice = async (req, res) => {
         productId: product._id,
         quantity,
       });
-    } // Loop safely ends here after processing ALL items entirely
+    }
 
-    // ✅ FIX 3: Named this variable grandTotal to match the schema generation layout below
     const grandTotal = Number((totalTaxableAmount + totalGST).toFixed(2));
 
-    // Run stock adjustments atomically inside the transaction session wrapper
+    // Run stock adjustments atomically inside transaction safety walls
     await adjustStockLevels(stockAdjustmentList, session);
 
-    // ✅ FIX 4: Aligned variable casings cleanly (lowercase 's')
     const uniqueTimestamp = Date.now().toString().slice(-6);
     const invoiceNumber = `INV-${customerProfile.gstin.slice(0, 4)}-${uniqueTimestamp}`;
 
@@ -112,7 +126,7 @@ export const createInvoice = async (req, res) => {
             customerId: customerProfile._id,
             name: customerProfile.name,
             gstin: customerProfile.gstin,
-            state: customerProfile.billingAddress.state,
+            state: resolvedCustomerState,
           },
           items: processedItems,
           summary: {
@@ -132,10 +146,49 @@ export const createInvoice = async (req, res) => {
     await session.commitTransaction();
     session.endSession();
 
+    // 📨 DYNAMIC MAIL SYSTEM INTEGRATION: Check frontend user selection checkbox flag
+    if (sendEmailNotification === true && customerProfile.email) {
+      try {
+        console.log(`📨 Triggering secure compliance email dispatch routing loop for: ${customerProfile.email}`);
+
+        const pdfBuffer = await generateInvoicePDF(invoice[0]);
+
+        const transporter = nodemailer.createTransport({
+          host: process.env.MAIL_HOST,
+          port: Number(process.env.MAIL_PORT),
+          secure: Number(process.env.MAIL_PORT) === 465, // Use true if port is 465, false for others
+          auth: {
+            user: process.env.MAIL_USERNAME,
+            pass: process.env.MAIL_PASSWORD,
+          },
+        });
+
+        const mailOptions = {
+          from: `"${process.env.MAIL_FROM_NAME}" <${process.env.MAIL_FROM_ADDRESS}>`,
+          to: customerProfile.email,
+          subject: `Tax Invoice ${invoice[0].invoiceNumber} - ${process.env.MAIL_FROM_NAME}`,
+          text: `Dear Customer,\n\nPlease find attached your tax invoice reference number ${invoice[0].invoiceNumber} for the total amount of Rs. ${invoice[0].summary.grandTotal}.\n\nYou can process payment easily by opening the attached PDF document and scanning the dynamic UPI QR Code embedded directly in the footer.\n\nRegards,\nBilling Team`,
+          attachments: [
+            {
+              filename: `Invoice-${invoice[0].invoiceNumber}.pdf`,
+              content: pdfBuffer,
+              contentType: "application/pdf",
+            },
+          ],
+        };
+
+        await transporter.sendMail(mailOptions);
+        console.log("✅ SSL secure email dispatch pipeline successfully cleared.");
+      } catch (emailError) {
+        console.error("⚠️ Nodemailer Email Auto-Dispatch System Caught Exception:", emailError.message);
+      }
+    }
+
     res.status(201).json(invoice[0]);
   } catch (error) {
     await session.abortTransaction();
     session.endSession();
+    console.error("❌ createInvoice Transaction Error:", error.message);
     res.status(400).json({ message: error.message });
   }
 };
@@ -148,7 +201,6 @@ export const getInvoices = async (req, res) => {
     let query = {};
     if (status) query.status = status;
 
-    // ✅ FIX 6: Replaced broken .toSorted() array hook with Mongoose native database .sort()
     const invoices = await Invoice.find(query).sort({ createdAt: -1 });
     res.status(200).json(invoices);
   } catch (error) {
@@ -164,7 +216,6 @@ export const updateInvoice = async (req, res) => {
     const { id } = req.params;
     const { itemsInput, dueDate, status } = req.body;
 
-    // 1. Fetch current invoice state
     const existingInvoice = await Invoice.findById(id).session(session);
     if (!existingInvoice) {
       return res.status(404).json({ message: "Invoice record not found." });
@@ -176,10 +227,7 @@ export const updateInvoice = async (req, res) => {
         .json({ message: "Cannot edit an invoice that has been cancelled." });
     }
 
-    // 🏢 Use your anchor state for comparison
-    const COMPANY_STATE = "West Bengal";
-
-    // 2. STEP A: Rollback old inventory stocks before applying updates
+    // Rollback old inventory stocks before applying updates
     for (const oldItem of existingInvoice.items) {
       await Item.findByIdAndUpdate(
         oldItem.productId,
@@ -188,7 +236,6 @@ export const updateInvoice = async (req, res) => {
       );
     }
 
-    // 3. STEP B: Process new incoming line items (if provided)
     let processedItems = existingInvoice.items;
     let totalTaxableAmount = existingInvoice.summary.totalTaxableAmount;
     let totalCGST = existingInvoice.summary.totalCGST;
@@ -198,15 +245,18 @@ export const updateInvoice = async (req, res) => {
     let grandTotal = existingInvoice.summary.grandTotal;
 
     if (itemsInput && Array.isArray(itemsInput) && itemsInput.length > 0) {
-      // Re-evaluate customer's billing location rules
       const customerProfile = await Customer.findById(
         existingInvoice.customer.customerId,
       ).session(session);
-      const isSameState =
-        customerProfile.billingAddress.state.trim().toLowerCase() ===
-        COMPANY_STATE.trim().toLowerCase();
+      
+      let resolvedCustomerState = customerProfile.billingAddress?.state;
+      if (!resolvedCustomerState || resolvedCustomerState === "Not Configured") {
+        const statePrefix = customerProfile.gstin ? customerProfile.gstin.substring(0, 2) : "";
+        resolvedCustomerState = GST_STATE_CODES[statePrefix] || COMPANY_STATE;
+      }
 
-      // Reset accumulators for full re-calculation
+      const isSameState = resolvedCustomerState.trim().toLowerCase() === COMPANY_STATE.trim().toLowerCase();
+
       totalTaxableAmount = 0;
       totalCGST = 0;
       totalSGST = 0;
@@ -215,19 +265,13 @@ export const updateInvoice = async (req, res) => {
       processedItems = [];
 
       for (const inputItem of itemsInput) {
-        const product = await Item.findById(inputItem.productId).session(
-          session,
-        );
+        const product = await Item.findById(inputItem.productId).session(session);
         if (!product) {
-          throw new Error(
-            `Product with ID ${inputItem.productId} was not found.`,
-          );
+          throw new Error(`Product with ID ${inputItem.productId} was not found.`);
         }
 
         const quantity = Number(inputItem.quantity);
 
-        // Crucial Safety Guard: Check if available warehouse stock can fulfill request
-        // (Note: stock has already been incremented by old quantities above)
         if (product.stock < quantity) {
           throw new Error(
             `Inadequate stock for ${product.name}. Available: ${product.stock}, Requested: ${quantity}`,
@@ -235,14 +279,10 @@ export const updateInvoice = async (req, res) => {
         }
 
         const taxableAmount = Number((product.price * quantity).toFixed(2));
-        const gstAmount = Number(
-          (taxableAmount * (product.gstRate / 100)).toFixed(2),
-        );
+        const gstAmount = Number((taxableAmount * (product.gstRate / 100)).toFixed(2));
         const totalAmount = Number((taxableAmount + gstAmount).toFixed(2));
 
-        let cgst = 0,
-          sgst = 0,
-          igst = 0;
+        let cgst = 0, sgst = 0, igst = 0;
         if (isSameState) {
           cgst = Number((gstAmount / 2).toFixed(2));
           sgst = Number((gstAmount / 2).toFixed(2));
@@ -268,14 +308,12 @@ export const updateInvoice = async (req, res) => {
           totalAmount,
         });
 
-        // STEP C: Deduct the new structural inventory counts immediately
         product.stock -= quantity;
         await product.save({ session });
       }
       grandTotal = Number((totalTaxableAmount + totalGST).toFixed(2));
     }
 
-    // 4. Save modifications to database
     existingInvoice.items = processedItems;
     existingInvoice.summary = {
       totalTaxableAmount: Number(totalTaxableAmount.toFixed(2)),
@@ -310,12 +348,12 @@ export const cancelInvoice = async (req, res) => {
 
     const invoice = await Invoice.findById(id).session(session);
     if (!invoice) {
-      return res.status(404).josn({ message: "Invoice not found" });
+      return res.status(404).json({ message: "Invoice not found" });
     }
     if (invoice.status === "Cancelled") {
       return res
         .status(400)
-        .josn({ message: "This invoice already flagged as cancelled" });
+        .json({ message: "This invoice already flagged as cancelled" });
     }
     for (const lineItem of invoice.items) {
       await Item.findByIdAndUpdate(
@@ -330,8 +368,7 @@ export const cancelInvoice = async (req, res) => {
     await session.commitTransaction();
     session.endSession();
     res.status(200).json({
-      message:
-        "Invoice successfully cancelled and items returned to stock catalog.",
+      message: "Invoice successfully cancelled and items returned to stock catalog.",
       invoice,
     });
   } catch (error) {
@@ -345,21 +382,19 @@ export const getGstSummaryReport = async (req, res) => {
   try {
     const { fromDate, toDate } = req.query;
 
-    // Setup date boundary filtering rules
-    let dateFilter = { status: { $ne: "Cancelled" } }; // Exclude voided ledgers from audit compliance calculations
+    let dateFilter = { status: { $ne: "Cancelled" } };
     if (fromDate || toDate) {
       dateFilter.createdAt = {};
       if (fromDate) dateFilter.createdAt.$gte = new Date(fromDate);
       if (toDate) dateFilter.createdAt.$lte = new Date(toDate);
     }
 
-    // High-performance multi-stage aggregation pipeline
     const reportPipeline = [
-      { $match: dateFilter }, // Stage 1: Filter out cancelled invoices and match date bounds
-      { $unwind: "$items" }, // Stage 2: Flatten out line-item arrays into individual document stages
+      { $match: dateFilter },
+      { $unwind: "$items" },
       {
         $group: {
-          _id: "$items.gstRate", // Stage 3: Group everything by individual statutory GST Slabs (e.g. 18, 28)
+          _id: "$items.gstRate",
           totalTaxableValue: { $sum: "$items.taxableAmount" },
           totalCGST: {
             $sum: {
@@ -404,12 +439,11 @@ export const getGstSummaryReport = async (req, res) => {
           itemCount: 1,
         },
       },
-      { $sort: { gstRateSlab: 1 } }, // Stage 5: Sort neatly from lower tax tiers up to luxury brackets
+      { $sort: { gstRateSlab: 1 } },
     ];
 
     const gstReport = await Invoice.aggregate(reportPipeline);
 
-    // Calculate a high-level summary overview of everything combined
     const totalAggregates = await Invoice.aggregate([
       { $match: dateFilter },
       {
@@ -441,8 +475,6 @@ export const getGstSummaryReport = async (req, res) => {
   }
 };
 
-// @desc    Export a B2B Ledger Summary organized cleanly by Customer GSTIN for easy tax compliance upload
-// @route   GET /api/invoices/reports/b2b-export
 export const getB2BExportLedger = async (req, res) => {
   try {
     const b2bPipeline = [
@@ -474,9 +506,7 @@ export const getB2BExportLedger = async (req, res) => {
     ];
 
     const b2bLedger = await Invoice.aggregate(b2bPipeline);
-    res
-      .status(200)
-      .json({ success: true, count: b2bLedger.length, data: b2bLedger });
+    res.status(200).json({ success: true, count: b2bLedger.length, data: b2bLedger });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -491,7 +521,7 @@ export const downloadInvoicePDF = async (req, res) => {
     const pdfBuffer = await generateInvoicePDF(invoice);
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
-      "Content-Dispostion",
+      "Content-Disposition",
       `attachment; filename=Invoice-${invoice.invoiceNumber}.pdf`,
     );
     return res.send(pdfBuffer);
@@ -508,15 +538,13 @@ export const shareInvoiceViaEmail = async (req, res) => {
     }
     const invoice = await Invoice.findById(req.params.id);
     if (!invoice) {
-      return res
-        .status(404)
-        .json({ message: "Invoice data profile not found." });
+      return res.status(404).json({ message: "Invoice data profile not found." });
     }
     const pdfBuffer = await generateInvoicePDF(invoice);
     const transporter = nodemailer.createTransport({
       host: process.env.MAIL_HOST,
       port: Number(process.env.MAIL_PORT),
-      success: true,
+      secure: Number(process.env.MAIL_PORT) === 465,
       auth: {
         user: process.env.MAIL_USERNAME,
         pass: process.env.MAIL_PASSWORD,
@@ -548,13 +576,10 @@ export const shareInvoiceViaEmail = async (req, res) => {
 };
 
 export const processRecurringInvoicesEngine = async () => {
-  console.log(
-    "[Automation Engine] Polling database for scheduled recurring invoices...",
-  );
+  console.log("[Automation Engine] Polling database for scheduled recurring invoices...");
   try {
     const today = new Date();
 
-    // ✅ FIX 1: Changed "invoice.find" to uppercase "Invoice.find"
     const activeTemplates = await Invoice.find({
       isRecurring: true,
       "recurringConfig.nextGenerationDate": { $lte: today },
@@ -562,19 +587,13 @@ export const processRecurringInvoicesEngine = async () => {
     });
 
     if (activeTemplates.length === 0) {
-      console.log(
-        " [Automation Engine] No recurring invoices are due for generation today.",
-      );
+      console.log("[Automation Engine] No recurring invoices are due for generation today.");
       return;
     }
 
-    console.log(
-      `🚀 [Automation Engine] Found ${activeTemplates.length} templates matching execution schedule...`,
-    );
+    console.log(`🚀 [Automation Engine] Found ${activeTemplates.length} templates matching execution schedule...`);
 
-    // ✅ FIX 2: Aligned iterator name to "template" (singular)
     for (const template of activeTemplates) {
-      // Safety Cap: Stop generating if the template has passed its final contract date boundaries
       if (
         template.recurringConfig.endByDate &&
         today > new Date(template.recurringConfig.endByDate)
@@ -602,7 +621,6 @@ export const processRecurringInvoicesEngine = async () => {
         totalAmount: item.totalAmount,
       }));
 
-      // Mint the clean, populated live Invoice instance to the data cluster
       await Invoice.create({
         invoiceNumber: recurringInvoiceNumber,
         customer: template.customer,
@@ -612,7 +630,6 @@ export const processRecurringInvoicesEngine = async () => {
         status: "Unpaid",
       });
 
-      // ✅ FIX 3: Changed lowercase "new date()" to correct "new Date()"
       let nextRun = new Date(template.recurringConfig.nextGenerationDate);
       if (template.recurringConfig.frequency === "Monthly") {
         nextRun.setMonth(nextRun.getMonth() + 1);
@@ -625,49 +642,41 @@ export const processRecurringInvoicesEngine = async () => {
       template.recurringConfig.nextGenerationDate = nextRun;
       await template.save();
 
-      console.log(
-        `✅ [Automation Engine] Successfully generated Recurring Invoice ${recurringInvoiceNumber}`,
-      );
-    } // ✅ FIX 4: The loop now correctly ends HERE, executing everything per template!
+      console.log(`✅ [Automation Engine] Successfully generated Recurring Invoice ${recurringInvoiceNumber}`);
+    }
   } catch (error) {
     console.error("❌ [Automation Engine Critical Crash]:", error.message);
   }
 };
+
 export const setupRecurringInvoiceTemplate = async (req, res) => {
   try {
     const { customerId, itemsInput, frequency, endByDate } = req.body;
 
-    const COMPANY_STATE = "West Bengal";
     const customerProfile = await Customer.findById(customerId);
     if (!customerProfile)
       return res.status(404).json({ message: "Customer profile not found." });
 
-    const isSameState =
-      customerProfile.billingAddress.state.trim().toLowerCase() ===
-      COMPANY_STATE.trim().toLowerCase();
+    let resolvedCustomerState = customerProfile.billingAddress?.state;
+    if (!resolvedCustomerState || resolvedCustomerState === "Not Configured") {
+      const statePrefix = customerProfile.gstin ? customerProfile.gstin.substring(0, 2) : "";
+      resolvedCustomerState = GST_STATE_CODES[statePrefix] || COMPANY_STATE;
+    }
 
-    let totalTaxableAmount = 0,
-      totalCGST = 0,
-      totalSGST = 0,
-      totalIGST = 0,
-      totalGST = 0,
-      processedItems = [];
+    const isSameState = resolvedCustomerState.trim().toLowerCase() === COMPANY_STATE.trim().toLowerCase();
+
+    let totalTaxableAmount = 0, totalCGST = 0, totalSGST = 0, totalIGST = 0, totalGST = 0, processedItems = [];
 
     for (const inputItem of itemsInput) {
       const product = await Item.findById(inputItem.productId);
-      if (!product)
-        throw new Error(`Product ${inputItem.productId} not found.`);
+      if (!product) throw new Error(`Product ${inputItem.productId} not found.`);
 
       const quantity = Number(inputItem.quantity);
       const taxableAmount = Number((product.price * quantity).toFixed(2));
-      const gstAmount = Number(
-        (taxableAmount * (product.gstRate / 100)).toFixed(2),
-      );
+      const gstAmount = Number((taxableAmount * (product.gstRate / 100)).toFixed(2));
       const totalAmount = Number((taxableAmount + gstAmount).toFixed(2));
 
-      let cgst = 0,
-        sgst = 0,
-        igst = 0;
+      let cgst = 0, sgst = 0, igst = 0;
       if (isSameState) {
         cgst = Number((gstAmount / 2).toFixed(2));
         sgst = Number((gstAmount / 2).toFixed(2));
@@ -696,7 +705,6 @@ export const setupRecurringInvoiceTemplate = async (req, res) => {
     const uniqueTimestamp = Date.now().toString().slice(-6);
     const invoiceNumber = `TMP-REC-${customerProfile.gstin.slice(0, 4)}-${uniqueTimestamp}`;
 
-    // Setup first run target to execute tomorrow morning safely
     let tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
 
@@ -706,7 +714,7 @@ export const setupRecurringInvoiceTemplate = async (req, res) => {
         customerId: customerProfile._id,
         name: customerProfile.name,
         gstin: customerProfile.gstin,
-        state: customerProfile.billingAddress.state,
+        state: resolvedCustomerState,
       },
       items: processedItems,
       summary: {
@@ -721,7 +729,7 @@ export const setupRecurringInvoiceTemplate = async (req, res) => {
       isRecurring: true,
       recurringConfig: {
         frequency,
-        nextGenerationDate: tomorrow, // Staged to trigger automatically on the next scheduled cron cycle check loop
+        nextGenerationDate: tomorrow,
         endByDate: endByDate ? new Date(endByDate) : undefined,
       },
     });
@@ -736,30 +744,24 @@ export const setupRecurringInvoiceTemplate = async (req, res) => {
   }
 };
 
-
 export const fetchIncomingEmails = async (req, res) => {
-  // Initialize the IMAP client with corporate configurations
   const client = new ImapFlow({
     host: process.env.MAIL_HOST,
-    port: 993, // Standard highly secure IMAP Port
+    port: 993,
     secure: true,
     auth: {
       user: process.env.MAIL_USERNAME,
       pass: process.env.MAIL_PASSWORD,
     },
-    logger: false // Turn to true if you need to debug raw socket transfers
+    logger: false
   });
 
   try {
     await client.connect();
-    
-    // Acquire a temporary secure mailbox thread lock for the INBOX folder
     let lock = await client.getMailboxLock("INBOX");
     let emailList = [];
 
     try {
-      // Fetch the envelope metadata for the latest messages
-      // '1:*' scans all. For optimization, we can pull the latest 10 messages
       for await (let message of client.fetch("1:*", { envelope: true })) {
         emailList.push({
           uid: message.uid,
@@ -769,15 +771,11 @@ export const fetchIncomingEmails = async (req, res) => {
         });
       }
     } finally {
-      // Make sure the mailbox lock is released under all circumstances
       lock.release();
     }
 
     await client.logout();
-    
-    // Reverse the list so the newest incoming emails display first on your dashboard
     return res.status(200).json({ success: true, count: emailList.length, emails: emailList.reverse() });
-
   } catch (error) {
     res.status(500).json({ message: `IMAP Engine Sync Error: ${error.message}` });
   }

@@ -36,6 +36,12 @@ const Layout = () => {
       roles: ["Admin", "Manager", "Staff", "Accountant"],
     },
     {
+      name: "Invoices Management",
+      path: "/invoice-management",
+      icon: FileText,
+      roles: ["Admin", "Manager", "Accountant"],
+    },
+    {
       name: "Invoices",
       path: "/invoices",
       icon: FileText,

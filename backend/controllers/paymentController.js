@@ -50,12 +50,12 @@ export const recordPayment = async (req, res) => {
           amountPaid: Number(Number(amountPaid).toFixed(2)),
           paymentMethod,
           transactionReference,
-          collectedBy: req.user._id, 
+          collectedBy: req.user._id,
           notes,
-          status: "Captured"
-        }
+          status: "Captured",
+        },
       ],
-      { session }
+      { session },
     );
 
     const newTotalPaid = Number(
@@ -67,6 +67,7 @@ export const recordPayment = async (req, res) => {
     } else {
       invoice.status = "Partially Paid";
     }
+    await invoice.save({ session });
     await session.commitTransaction();
     session.endSession();
     return res.status(201).json({
@@ -222,5 +223,22 @@ export const triggerPaymentReminder = async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+};
+// @desc    Retrieve all chronological transaction receipts across the company workspace
+// @route   GET /api/payments
+export const getAllPayments = async (req, res) => {
+  try {
+    const history = await Payment.find({})
+      .sort({ createdAt: -1 })
+      .populate({
+        path: "invoiceId",
+        select: "invoiceNumber summary customer" // Fetches parent invoice details
+      })
+      .populate("collectedBy", "name email");
+
+    return res.status(200).json({ success: true, count: history.length, data: history });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
   }
 };
