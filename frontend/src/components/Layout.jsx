@@ -12,6 +12,7 @@ import {
   LogOut,
   UserCircle,
 } from "lucide-react";
+
 const Layout = () => {
   const { user, logout } = useContext(AuthContext);
   const location = useLocation();
@@ -71,6 +72,7 @@ const Layout = () => {
     logout();
     navigate("/login");
   };
+
   return (
     <div className="min-h-screen flex flex-col bg-cream-canvas select-none">
       {/* 1. Top Announcement Banner Strip */}
@@ -86,14 +88,28 @@ const Layout = () => {
         {/* 2. Compact Left Sidebar Navigation Column */}
         <aside className="w-[240px] flex flex-col justify-between shrink-0">
           <div className="space-y-8">
-            {/* Platform Identity Header Branding */}
-            <div className="px-3">
-              <span className="text-[11px] uppercase font-medium-ledger tracking-caption-wide text-driftwood block mb-0.5">
-                Workspace Account
-              </span>
-              <h2 className="text-[24px] font-semibold-ledger tracking-display-tight text-espresso">
-                BillSync<span className="text-amber-signal">.</span>
-              </h2>
+            
+            {/* 🏢 Platform Identity Header Branding with Static PNG Image */}
+            <div className="px-3 flex items-center gap-2.5">
+              {/* Clean PNG Image Container Block */}
+              <img 
+                src="/Logo.png" 
+                alt="BillSync Logo" 
+                className="w-8 h-8 rounded-lg object-contain shrink-0 shadow-xs bg-white"
+                onError={(e) => {
+                  // Fallback safety guard in case filename casing mismatch happens during runtime builds
+                  e.target.src = "/favicon.png"; 
+                }}
+              />
+              
+              <div className="min-w-0">
+                <span className="text-[10px] uppercase font-bold tracking-widest text-driftwood block leading-none mb-1">
+                  Workspace Account
+                </span>
+                <h2 className="text-[20px] font-bold tracking-tight text-espresso leading-none">
+                  BillSync<span className="text-amber-signal">.</span>
+                </h2>
+              </div>
             </div>
 
             {/* Nav Links Stack Filtered dynamically by User Role */}

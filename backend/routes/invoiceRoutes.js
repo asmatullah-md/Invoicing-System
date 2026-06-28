@@ -11,6 +11,7 @@ import {
   shareInvoiceViaEmail,
   setupRecurringInvoiceTemplate,
   fetchIncomingEmails,
+  updateCompanySettings
 } from "../controllers/invoiceController.js";
 
 const router = express.Router();
@@ -330,3 +331,6 @@ router
   .route("/mail/inbox")
   .get(protect, authorizeRoles("Admin", "Manager"), fetchIncomingEmails);
 export default router;
+
+router.route("/settings/configure")
+  .put(protect, authorizeRoles("Admin"), updateCompanySettings);

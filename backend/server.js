@@ -6,7 +6,13 @@ import { processRecurringInvoicesEngine } from "./controllers/invoiceController.
 import cron from "node-cron";
 import swaggerUi from "swagger-ui-express";
 import swaggerSpec from "./config/swagger.js";
-
+import dns from 'dns';
+dns.setServers(
+  [
+    "1.1.1.1",
+    "8.8.8.8"
+  ]
+);
 dotenv.config();
 connectDB();
 

@@ -1,0 +1,104 @@
+[
+  {
+    "name": "Senior Accountant",
+    "email": "accountant1@billsync.com",
+    "password": "SrAccountant12",
+    "role": "Accountant"
+  },
+  {
+    "name": "Associate Accountant",
+    "email": "accountant2@billsync.com",
+    "password": "AscAccountant12",
+    "role": "Accountant"
+  },
+  {
+    "name": "Associate Accountant",
+    "email": "accountant3@billsync.com",
+    "password": "AscAccountant12",
+    "role": "Accountant"
+  },
+  {
+    "name": "Senior Manager",
+    "email": "manager1@billsync.com",
+    "password": "SrManager12",
+    "role": "Manager"
+  },
+  {
+    "name": "Senior Manager",
+    "email": "manager2@billsync.com",
+    "password": "SrManager23",
+    "role": "Manager"
+  },
+  {
+    "name": "Manager",
+    "email": "manager4@billsync.com",
+    "password": "JrManager23",
+    "role": "Manager"
+  },
+  {
+    "name": "Manager",
+    "email": "manager5@billsync.com",
+    "password": "JrManager23",
+    "role": "Manager"
+  },
+  {
+    "name": "Staff 1",
+    "email": "staff1@billsync.com",
+    "password": "Staff123",
+    "role": "Staff"
+  },
+  {
+    "name": "Staff 2",
+    "email": "staff2@billsync.com",
+    "password": "Staff123",
+    "role": "Staff"
+  },
+  {
+    "name": "Staff 3",
+    "email": "staff3@billsync.com",
+    "password": "Staff123",
+    "role": "Staff"
+  },
+  {
+    "name": "Staff 4",
+    "email": "staff4@billsync.com",
+    "password": "Staff123",
+    "role": "Staff"
+  },
+  {
+    "name": "Staff 5",
+    "email": "staff5@billsync.com",
+    "password": "Staff123",
+    "role": "Staff"
+  },
+  {
+    "name": "Staff 6",
+    "email": "staff6@billsync.com",
+    "password": "Staff123",
+    "role": "Staff"
+  },
+  {
+    "name": "Staff 7",
+    "email": "staff7@billsync.com",
+    "password": "Staff123",
+    "role": "Staff"
+  },
+  {
+    "name": "Staff 8",
+    "email": "staff8@billsync.com",
+    "password": "Staff123",
+    "role": "Staff"
+  },
+  {
+    "name": "Staff 9",
+    "email": "staff9@billsync.com",
+    "password": "Staff123",
+    "role": "Staff"
+  },
+  {
+    "name": "Staff 10",
+    "email": "staff10@billsync.com",
+    "password": "Staff123",
+    "role": "Staff"
+  }
+]

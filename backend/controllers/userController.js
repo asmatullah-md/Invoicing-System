@@ -1,22 +1,13 @@
 import User from "../models/userModel.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { Resend } from "resend";
+import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 
 dotenv.config();
 
 // Temporary in-memory cache for OTP tracking
 const otpCache = new Map();
-
-if (!process.env.RESEND_API_KEY) {
-  throw new Error(
-    "Missing RESEND_API_KEY in environment. Add it to backend/.env or your runtime env vars.",
-  );
-}
-
-// Initialize Resend with your API key
-const resend = new Resend(process.env.RESEND_API_KEY);
 
 // Helper: Generate JWT Token (Session Management)
 const generateToken = (id) => {
@@ -101,34 +92,46 @@ export const forgotPassword = async (req, res) => {
     otpCache.set(email, { otp, expiresAt });
 
     // Send transaction email using Resend API
-    const { data, error } = await resend.emails.send({
-      from: process.env.FROM_EMAIL || "onboarding@resend.dev",
-      to: email,
-      subject: "Your Password Reset OTP - Invoice Management System",
-      html: `
-        <div style="font-family: sans-serif; padding: 20px; color: #333;">
-          <h2>Password Reset Request</h2>
-          <p>You requested a password reset for your Invoice Management System account.</p>
-          <p>Your one-time verification code (OTP) is:</p>
-          <div style="background: #f4f4f4; padding: 15px; font-size: 24px; font-weight: bold; letter-spacing: 4px; text-align: center; border-radius: 4px; margin: 20px 0;">
-            ${otp}
-          </div>
-          <p style="color: #666; font-size: 14px;">This code is strictly valid for 10 minutes. If you did not make this request, please ignore this email.</p>
-        </div>
-      `,
+    const transporter = nodemailer.createTransport({
+      host: process.env.MAIL_HOST,
+      port: Number(process.env.MAIL_PORT),
+      secure: Number(process.env.MAIL_PORT) === 465, // True if port 465 SSL, false for others
+      auth: {
+        user: process.env.MAIL_USERNAME,
+        pass: process.env.MAIL_PASSWORD,
+      },
     });
 
-    if (error) {
-      return res
-        .status(400)
-        .json({ message: "Email dispatch failed via Resend", error });
-    }
+    const mailOptions = {
+      from: `"${process.env.MAIL_FROM_NAME || "BillSync Suite"}" <${process.env.MAIL_FROM_ADDRESS}>`,
+      to: email,
+      subject: "🛡️ Your Password Reset OTP - BillSync.",
+      html: `
+        <div style="font-family: sans-serif; padding: 30px; background: #faf9f6; color: #1c1a17; border-radius: 8px; max-width: 500px; margin: 0 auto; border: 1px solid #e3e0d5;">
+          <h2 style="font-size: 22px; font-weight: 700; color: #1c1a17; margin-bottom: 6px;">Password Reset Request</h2>
+          <p style="font-size: 14px; color: #4a453e; margin-top: 0;">You requested a recovery check security clearance for your BillSync account.</p>
+          <p style="font-size: 13px; font-weight: 600; color: #706658; uppercase tracking-wider; margin-bottom: 10px;">Your verification check OTP key is:</p>
+          <div style="background: #ffffff; border: 1px solid #e3e0d5; padding: 18px; font-family: monospace; font-size: 28px; font-weight: 700; letter-spacing: 6px; text-align: center; border-radius: 6px; color: #1c1a17; margin: 15px 0; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
+            ${otp}
+          </div>
+          <p style="color: #706658; font-size: 12px; line-height: 1.5; margin-top: 20px;">
+            This security clearance code is strictly valid for <strong>10 minutes</strong>. If you did not execute this request, you can safely ignore this automated transmission.
+          </p>
+        </div>
+      `,
+    };
+
+    // Dispatch the email
+    await transporter.sendMail(mailOptions);
 
     res
       .status(200)
       .json({ message: "OTP sent successfully to your email address" });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error("❌ Nodemailer Recovery System Error:", error.message);
+    res
+      .status(500)
+      .json({ message: `Email dispatch failed: ${error.message}` });
   }
 };
 
@@ -167,10 +170,8 @@ export const resetPassword = async (req, res) => {
 };
 
 export const logoutUser = async (req, res) => {
-  res
-    .status(200)
-    .json({
-      message:
-        "Logged out successfully. Securely clear your token from client storage.",
-    });
+  res.status(200).json({
+    message:
+      "Logged out successfully. Securely clear your token from client storage.",
+  });
 };

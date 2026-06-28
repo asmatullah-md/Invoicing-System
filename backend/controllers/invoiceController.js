@@ -14,44 +14,95 @@ const COMPANY_STATE = "West Bengal";
 
 // Standard Statutory Indian GST State Code Prefix Map for dynamic state decoding
 const GST_STATE_CODES = {
-  "01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh",
-  "05": "Uttarakhand", "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh",
-  "10": "Bihar", "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur",
-  "15": "Mizoram", "16": "Tripura", "17": "Meghalaya", "18": "Assam", "19": "West Bengal",
-  "20": "Jharkhand", "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh",
-  "24": "Gujarat", "26": "Dadra and Nagar Haveli and Daman and Diu", "27": "Maharashtra",
-  "29": "Karnataka", "30": "Goa", "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu",
-  "34": "Puducherry", "35": "Andaman and Nicobar Islands", "36": "Telangana", "37": "Andhra Pradesh",
-  "38": "Ladakh"
+  "01": "Jammu and Kashmir",
+  "02": "Himachal Pradesh",
+  "03": "Punjab",
+  "04": "Chandigarh",
+  "05": "Uttarakhand",
+  "06": "Haryana",
+  "07": "Delhi",
+  "08": "Rajasthan",
+  "09": "Uttar Pradesh",
+  10: "Bihar",
+  11: "Sikkim",
+  12: "Arunachal Pradesh",
+  13: "Nagaland",
+  14: "Manipur",
+  15: "Mizoram",
+  16: "Tripura",
+  17: "Meghalaya",
+  18: "Assam",
+  19: "West Bengal",
+  20: "Jharkhand",
+  21: "Odisha",
+  22: "Chhattisgarh",
+  23: "Madhya Pradesh",
+  24: "Gujarat",
+  26: "Dadra and Nagar Haveli and Daman and Diu",
+  27: "Maharashtra",
+  29: "Karnataka",
+  30: "Goa",
+  31: "Lakshadweep",
+  32: "Kerala",
+  33: "Tamil Nadu",
+  34: "Puducherry",
+  35: "Andaman and Nicobar Islands",
+  36: "Telangana",
+  37: "Andhra Pradesh",
+  38: "Ladakh",
 };
 
+const getCompanySettings = async(session)=>{
+  const SettingsCollection = mongoose.connection.db.collection("settings");
+  const currentConfig = await SettingsCollection.findOne({},{session});
+
+
+if(!currentconfig){
+  return {
+      companyName: "Ultimate Coder PVT LTD",
+      gstin: "19AAAAA0000A1Z5",
+      address: "16A, Park Street, Kolkata",
+      state: "West Bengal",
+      upiVpa: "mdafnannaushad@okicici"
+    };
+  }
+  return currentConfig;
+}
 export const createInvoice = async (req, res) => {
   const session = await mongoose.startSession();
   session.startTransaction();
 
   try {
     const { customerId, itemsInput, dueDate, sendEmailNotification } = req.body;
-    
+
     if (!itemsInput || !Array.isArray(itemsInput) || itemsInput.length === 0) {
       return res
         .status(400)
         .json({ message: "Please provide an itemsInput array." });
     }
-
-    const customerProfile = await Customer.findById(customerId).session(session);
+    const companyProfile = await getCompanySettings(session)
+    const customerProfile =
+      await Customer.findById(customerId).session(session);
     if (!customerProfile) {
       return res.status(404).json({ message: "Customer profile not found." });
     }
 
     // 🔍 OPTIMIZED STATE MATCH CHECK: Check client-sent state, fallback to DB, or decode via GSTIN prefix
-    let resolvedCustomerState = req.body.customer?.state || req.body.customerDetails?.state || customerProfile.billingAddress?.state;
-    
+    let resolvedCustomerState =
+      req.body.customer?.state ||
+      req.body.customerDetails?.state ||
+      customerProfile.billingAddress?.state;
+
     if (!resolvedCustomerState || resolvedCustomerState === "Not Configured") {
-      const statePrefix = customerProfile.gstin ? customerProfile.gstin.substring(0, 2) : "";
+      const statePrefix = customerProfile.gstin
+        ? customerProfile.gstin.substring(0, 2)
+        : "";
       resolvedCustomerState = GST_STATE_CODES[statePrefix] || COMPANY_STATE;
     }
 
-    const isSameState = resolvedCustomerState.trim().toLowerCase() === COMPANY_STATE.trim().toLowerCase();
+    const isSameState =
+      resolvedCustomerState.trim().toLowerCase() ===
+      COMPANY_STATE.trim().toLowerCase();
 
     let totalTaxableAmount = 0;
     let totalCGST = 0;
@@ -77,7 +128,9 @@ export const createInvoice = async (req, res) => {
       );
       const totalAmount = Number((taxableAmount + gstAmount).toFixed(2));
 
-      let cgst = 0, sgst = 0, igst = 0;
+      let cgst = 0,
+        sgst = 0,
+        igst = 0;
 
       if (isSameState) {
         cgst = Number((gstAmount / 2).toFixed(2));
@@ -147,16 +200,18 @@ export const createInvoice = async (req, res) => {
     session.endSession();
 
     // 📨 DYNAMIC MAIL SYSTEM INTEGRATION: Check frontend user selection checkbox flag
-    if (sendEmailNotification === true && customerProfile.email) {
+   if (sendEmailNotification === true && customerProfile.email) {
       try {
-        console.log(`📨 Triggering secure compliance email dispatch routing loop for: ${customerProfile.email}`);
+        // Appending dynamic metadata parameter states to invoice object before rendering PDF
+        const targetInvoice = invoice[0].toObject();
+        targetInvoice.metaConfig = companyProfile;
 
-        const pdfBuffer = await generateInvoicePDF(invoice[0]);
+        const pdfBuffer = await generateInvoicePDF(targetInvoice);
 
         const transporter = nodemailer.createTransport({
           host: process.env.MAIL_HOST,
           port: Number(process.env.MAIL_PORT),
-          secure: Number(process.env.MAIL_PORT) === 465, // Use true if port is 465, false for others
+          secure: Number(process.env.MAIL_PORT) === 465,
           auth: {
             user: process.env.MAIL_USERNAME,
             pass: process.env.MAIL_PASSWORD,
@@ -164,13 +219,13 @@ export const createInvoice = async (req, res) => {
         });
 
         const mailOptions = {
-          from: `"${process.env.MAIL_FROM_NAME}" <${process.env.MAIL_FROM_ADDRESS}>`,
+          from: `"${companyProfile.companyName}" <${process.env.MAIL_FROM_ADDRESS}>`,
           to: customerProfile.email,
-          subject: `Tax Invoice ${invoice[0].invoiceNumber} - ${process.env.MAIL_FROM_NAME}`,
-          text: `Dear Customer,\n\nPlease find attached your tax invoice reference number ${invoice[0].invoiceNumber} for the total amount of Rs. ${invoice[0].summary.grandTotal}.\n\nYou can process payment easily by opening the attached PDF document and scanning the dynamic UPI QR Code embedded directly in the footer.\n\nRegards,\nBilling Team`,
+          subject: `Tax Invoice ${targetInvoice.invoiceNumber} - ${companyProfile.companyName}`,
+          text: `Dear Customer,\n\nPlease find attached your tax invoice reference number ${targetInvoice.invoiceNumber} from ${companyProfile.companyName} for the total amount of Rs. ${targetInvoice.summary.grandTotal}.\n\nScan the embedded UPI QR code to complete immediate settlement.\n\nRegards,\nBilling Team`,
           attachments: [
             {
-              filename: `Invoice-${invoice[0].invoiceNumber}.pdf`,
+              filename: `Invoice-${targetInvoice.invoiceNumber}.pdf`,
               content: pdfBuffer,
               contentType: "application/pdf",
             },
@@ -178,9 +233,8 @@ export const createInvoice = async (req, res) => {
         };
 
         await transporter.sendMail(mailOptions);
-        console.log("✅ SSL secure email dispatch pipeline successfully cleared.");
       } catch (emailError) {
-        console.error("⚠️ Nodemailer Email Auto-Dispatch System Caught Exception:", emailError.message);
+        console.error("⚠️ Nodemailer Engine Failed:", emailError.message);
       }
     }
 
@@ -188,10 +242,25 @@ export const createInvoice = async (req, res) => {
   } catch (error) {
     await session.abortTransaction();
     session.endSession();
-    console.error("❌ createInvoice Transaction Error:", error.message);
     res.status(400).json({ message: error.message });
   }
 };
+
+export const updateCompanySettings = async (req,res)=>{
+  try {
+    const {companyName,gstin,address,state,upiVpa} = req.body;
+    const SettingsCollection = mongoose.connection.db.collection("settings");
+    await SettingsCollection.updateOne(
+      {},
+      {$set:{companyName,gstin,address,state,upiVpa}},
+      {upsert:true}
+    
+    );
+    res.status(200).json({success:true,message:"Corporate variables updated successfully."})
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+}
 
 // @desc    Get all company invoices ordered natively by creation date
 // @route   GET /api/invoices
@@ -248,14 +317,21 @@ export const updateInvoice = async (req, res) => {
       const customerProfile = await Customer.findById(
         existingInvoice.customer.customerId,
       ).session(session);
-      
+
       let resolvedCustomerState = customerProfile.billingAddress?.state;
-      if (!resolvedCustomerState || resolvedCustomerState === "Not Configured") {
-        const statePrefix = customerProfile.gstin ? customerProfile.gstin.substring(0, 2) : "";
+      if (
+        !resolvedCustomerState ||
+        resolvedCustomerState === "Not Configured"
+      ) {
+        const statePrefix = customerProfile.gstin
+          ? customerProfile.gstin.substring(0, 2)
+          : "";
         resolvedCustomerState = GST_STATE_CODES[statePrefix] || COMPANY_STATE;
       }
 
-      const isSameState = resolvedCustomerState.trim().toLowerCase() === COMPANY_STATE.trim().toLowerCase();
+      const isSameState =
+        resolvedCustomerState.trim().toLowerCase() ===
+        COMPANY_STATE.trim().toLowerCase();
 
       totalTaxableAmount = 0;
       totalCGST = 0;
@@ -265,9 +341,13 @@ export const updateInvoice = async (req, res) => {
       processedItems = [];
 
       for (const inputItem of itemsInput) {
-        const product = await Item.findById(inputItem.productId).session(session);
+        const product = await Item.findById(inputItem.productId).session(
+          session,
+        );
         if (!product) {
-          throw new Error(`Product with ID ${inputItem.productId} was not found.`);
+          throw new Error(
+            `Product with ID ${inputItem.productId} was not found.`,
+          );
         }
 
         const quantity = Number(inputItem.quantity);
@@ -279,10 +359,14 @@ export const updateInvoice = async (req, res) => {
         }
 
         const taxableAmount = Number((product.price * quantity).toFixed(2));
-        const gstAmount = Number((taxableAmount * (product.gstRate / 100)).toFixed(2));
+        const gstAmount = Number(
+          (taxableAmount * (product.gstRate / 100)).toFixed(2),
+        );
         const totalAmount = Number((taxableAmount + gstAmount).toFixed(2));
 
-        let cgst = 0, sgst = 0, igst = 0;
+        let cgst = 0,
+          sgst = 0,
+          igst = 0;
         if (isSameState) {
           cgst = Number((gstAmount / 2).toFixed(2));
           sgst = Number((gstAmount / 2).toFixed(2));
@@ -368,7 +452,8 @@ export const cancelInvoice = async (req, res) => {
     await session.commitTransaction();
     session.endSession();
     res.status(200).json({
-      message: "Invoice successfully cancelled and items returned to stock catalog.",
+      message:
+        "Invoice successfully cancelled and items returned to stock catalog.",
       invoice,
     });
   } catch (error) {
@@ -506,7 +591,9 @@ export const getB2BExportLedger = async (req, res) => {
     ];
 
     const b2bLedger = await Invoice.aggregate(b2bPipeline);
-    res.status(200).json({ success: true, count: b2bLedger.length, data: b2bLedger });
+    res
+      .status(200)
+      .json({ success: true, count: b2bLedger.length, data: b2bLedger });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -538,7 +625,9 @@ export const shareInvoiceViaEmail = async (req, res) => {
     }
     const invoice = await Invoice.findById(req.params.id);
     if (!invoice) {
-      return res.status(404).json({ message: "Invoice data profile not found." });
+      return res
+        .status(404)
+        .json({ message: "Invoice data profile not found." });
     }
     const pdfBuffer = await generateInvoicePDF(invoice);
     const transporter = nodemailer.createTransport({
@@ -576,7 +665,9 @@ export const shareInvoiceViaEmail = async (req, res) => {
 };
 
 export const processRecurringInvoicesEngine = async () => {
-  console.log("[Automation Engine] Polling database for scheduled recurring invoices...");
+  console.log(
+    "[Automation Engine] Polling database for scheduled recurring invoices...",
+  );
   try {
     const today = new Date();
 
@@ -587,11 +678,15 @@ export const processRecurringInvoicesEngine = async () => {
     });
 
     if (activeTemplates.length === 0) {
-      console.log("[Automation Engine] No recurring invoices are due for generation today.");
+      console.log(
+        "[Automation Engine] No recurring invoices are due for generation today.",
+      );
       return;
     }
 
-    console.log(`🚀 [Automation Engine] Found ${activeTemplates.length} templates matching execution schedule...`);
+    console.log(
+      `🚀 [Automation Engine] Found ${activeTemplates.length} templates matching execution schedule...`,
+    );
 
     for (const template of activeTemplates) {
       if (
@@ -642,7 +737,9 @@ export const processRecurringInvoicesEngine = async () => {
       template.recurringConfig.nextGenerationDate = nextRun;
       await template.save();
 
-      console.log(`✅ [Automation Engine] Successfully generated Recurring Invoice ${recurringInvoiceNumber}`);
+      console.log(
+        `✅ [Automation Engine] Successfully generated Recurring Invoice ${recurringInvoiceNumber}`,
+      );
     }
   } catch (error) {
     console.error("❌ [Automation Engine Critical Crash]:", error.message);
@@ -659,24 +756,38 @@ export const setupRecurringInvoiceTemplate = async (req, res) => {
 
     let resolvedCustomerState = customerProfile.billingAddress?.state;
     if (!resolvedCustomerState || resolvedCustomerState === "Not Configured") {
-      const statePrefix = customerProfile.gstin ? customerProfile.gstin.substring(0, 2) : "";
+      const statePrefix = customerProfile.gstin
+        ? customerProfile.gstin.substring(0, 2)
+        : "";
       resolvedCustomerState = GST_STATE_CODES[statePrefix] || COMPANY_STATE;
     }
 
-    const isSameState = resolvedCustomerState.trim().toLowerCase() === COMPANY_STATE.trim().toLowerCase();
+    const isSameState =
+      resolvedCustomerState.trim().toLowerCase() ===
+      COMPANY_STATE.trim().toLowerCase();
 
-    let totalTaxableAmount = 0, totalCGST = 0, totalSGST = 0, totalIGST = 0, totalGST = 0, processedItems = [];
+    let totalTaxableAmount = 0,
+      totalCGST = 0,
+      totalSGST = 0,
+      totalIGST = 0,
+      totalGST = 0,
+      processedItems = [];
 
     for (const inputItem of itemsInput) {
       const product = await Item.findById(inputItem.productId);
-      if (!product) throw new Error(`Product ${inputItem.productId} not found.`);
+      if (!product)
+        throw new Error(`Product ${inputItem.productId} not found.`);
 
       const quantity = Number(inputItem.quantity);
       const taxableAmount = Number((product.price * quantity).toFixed(2));
-      const gstAmount = Number((taxableAmount * (product.gstRate / 100)).toFixed(2));
+      const gstAmount = Number(
+        (taxableAmount * (product.gstRate / 100)).toFixed(2),
+      );
       const totalAmount = Number((taxableAmount + gstAmount).toFixed(2));
 
-      let cgst = 0, sgst = 0, igst = 0;
+      let cgst = 0,
+        sgst = 0,
+        igst = 0;
       if (isSameState) {
         cgst = Number((gstAmount / 2).toFixed(2));
         sgst = Number((gstAmount / 2).toFixed(2));
@@ -753,7 +864,7 @@ export const fetchIncomingEmails = async (req, res) => {
       user: process.env.MAIL_USERNAME,
       pass: process.env.MAIL_PASSWORD,
     },
-    logger: false
+    logger: false,
   });
 
   try {
@@ -767,7 +878,7 @@ export const fetchIncomingEmails = async (req, res) => {
           uid: message.uid,
           subject: message.envelope.subject,
           from: message.envelope.from[0]?.address,
-          date: message.envelope.date
+          date: message.envelope.date,
         });
       }
     } finally {
@@ -775,8 +886,16 @@ export const fetchIncomingEmails = async (req, res) => {
     }
 
     await client.logout();
-    return res.status(200).json({ success: true, count: emailList.length, emails: emailList.reverse() });
+    return res
+      .status(200)
+      .json({
+        success: true,
+        count: emailList.length,
+        emails: emailList.reverse(),
+      });
   } catch (error) {
-    res.status(500).json({ message: `IMAP Engine Sync Error: ${error.message}` });
+    res
+      .status(500)
+      .json({ message: `IMAP Engine Sync Error: ${error.message}` });
   }
 };

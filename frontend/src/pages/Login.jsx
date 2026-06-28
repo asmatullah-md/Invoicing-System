@@ -1,6 +1,7 @@
 import { useState, useContext } from "react";
 import { AuthContext } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
+
 const Login = () => {
   const { login } = useContext(AuthContext);
   const navigate = useNavigate();
@@ -27,16 +28,29 @@ const Login = () => {
       setIsSubmitting(false);
     }
   };
+
   return (
     <div className="min-h-screen bg-cream-canvas flex flex-col justify-center items-center px-4">
-      {/* Top Brand Flag Marker */}
-      <div className="mb-8 text-center">
-        <span className="text-[12px] uppercase font-medium-ledger tracking-caption-wide text-driftwood block mb-1">
+      {/* 🏢 Top Brand Flag Marker with Static PNG Logo */}
+      <div className="mb-8 flex flex-col items-center text-center">
+        <span className="text-[12px] uppercase font-medium-ledger tracking-caption-wide text-driftwood block mb-2">
           Accounting Platform
         </span>
-        <h1 className="text-[36px] font-semibold-ledger tracking-display-tight text-espresso">
-          BillSync<span className="text-amber-signal">.</span>
-        </h1>
+
+        {/* Horizontal Alignment Layout for Logo + Text */}
+        <div className="flex items-center gap-3">
+          <img
+            src="/Logo.png"
+            alt="BillSync Logo"
+            className="w-10 h-10 rounded-xl object-contain shrink-0 shadow-xs bg-white p-0.5"
+            onError={(e) => {
+              e.target.src = "/favicon.png";
+            }}
+          />
+          <h1 className="text-[36px] font-semibold-ledger tracking-display-tight text-espresso leading-none">
+            BillSync<span className="text-amber-signal">.</span>
+          </h1>
+        </div>
       </div>
 
       {/* Main Ledger Card Container */}
@@ -88,7 +102,6 @@ const Login = () => {
           </div>
 
           <div className="pt-2">
-            {/* The Highly Restrained Amber Signal CTA button */}
             <button
               type="submit"
               disabled={isSubmitting}
