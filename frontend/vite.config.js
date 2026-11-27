@@ -10,7 +10,7 @@ export default defineConfig({
     strictPort: true, // Forces Vite to stay on 5173 or error out
     proxy: {
       "^/api": {
-        target: "http://127.0.0.1:5000", // Using explicit IPv4 loopback bypasses DNS resolution snags
+        target: "http://127.0.0.1:5001", // Using explicit IPv4 loopback bypasses DNS resolution snags
         changeOrigin: true,
         secure: false,
         ws: true,

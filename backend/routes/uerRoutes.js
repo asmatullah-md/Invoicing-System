@@ -83,7 +83,7 @@ router.post("/register", registerUser);
  */
 router.post("/login", loginUser);
 router.post("/forgot-password", forgotPassword);
-router.post("reset-password", resetPassword);
+router.post("/reset-password", resetPassword);
 router.post("/logout", logoutUser);
 
 router.get("/admin-only", protect, authorizeRoles("Admin"), (req, res) => {

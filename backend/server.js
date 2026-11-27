@@ -45,9 +45,9 @@ app.use("/api/payments", paymentRoutes);
 app.use("/api/inventory", inventoryRoutes);
 app.use('/api/dashboard',dashboardRoutes)
 app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
-console.log("📖 API Docs available at http://localhost:5000/api-docs");
+console.log("📖 API Docs available at http://localhost:5001/api-docs");
 
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 5001;
 app.listen(PORT, () => {
   console.log(`server running on port ${PORT}`);
 });

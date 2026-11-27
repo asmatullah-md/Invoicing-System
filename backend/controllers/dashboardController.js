@@ -1,26 +1,24 @@
-import Invoice from "../models/invoiceModel.js";
-import Payment from "../models/paymentModel.js";
-import Item from "../models/itemModel.js";
+import { pool } from "../config/db.js";
 
 export const getDashboardAnalytics = async (req, res) => {
   try {
-    // 1. High-Performance Aggregate Totals for Revenue and Taxes
-    const metricsPipeline = await Invoice.aggregate([
-      { $match: { status: { $ne: "Cancelled" } } },
-      {
-        $group: {
-          _id: null,
-          totalRevenue: { $sum: "$summary.grandTotal" },
-          totalTaxable: { $sum: "$summary.totalTaxableAmount" },
-          totalCGST: { $sum: "$summary.totalCGST" },
-          totalSGST: { $sum: "$summary.totalSGST" },
-          totalIGST: { $sum: "$summary.totalIGST" },
-          totalGST: { $sum: "$summary.totalGST" },
-        },
-      },
-    ]);
+    // --------------------------------------------------
+    // 1. Revenue and Tax Totals
+    // --------------------------------------------------
 
-    const stats = metricsPipeline[0] || {
+    const [metricRows] = await pool.query(`
+      SELECT
+        COALESCE(SUM(total_taxable_amount), 0) AS totalTaxable,
+        COALESCE(SUM(total_cgst), 0) AS totalCGST,
+        COALESCE(SUM(total_sgst), 0) AS totalSGST,
+        COALESCE(SUM(total_igst), 0) AS totalIGST,
+        COALESCE(SUM(total_gst), 0) AS totalGST,
+        COALESCE(SUM(grand_total), 0) AS totalRevenue
+      FROM invoices
+      WHERE status <> 'Cancelled'
+    `);
+
+    const stats = metricRows[0] || {
       totalRevenue: 0,
       totalTaxable: 0,
       totalCGST: 0,
@@ -29,45 +27,76 @@ export const getDashboardAnalytics = async (req, res) => {
       totalGST: 0,
     };
 
-    // 2. Compute Active Accounts Receivable (Outstanding balances)
-    const activePayments = await Payment.find({ status: "Captured" });
-    const totalCollectedFunds = activePayments.reduce(
-      (sum, p) => sum + p.amountPaid,
-      0,
+
+    // --------------------------------------------------
+    // 2. Total Captured Payments
+    // --------------------------------------------------
+
+    const [paymentRows] = await pool.query(`
+      SELECT
+        COALESCE(SUM(amount_paid), 0) AS totalCollectedFunds
+      FROM payments
+      WHERE status = 'Captured'
+    `);
+
+    const totalCollectedFunds = Number(
+      paymentRows[0]?.totalCollectedFunds || 0
     );
+
+
+    // --------------------------------------------------
+    // 3. Accounts Receivable
+    // --------------------------------------------------
+
     const totalOutstandingReceivables = Math.max(
       0,
-      stats.totalRevenue - totalCollectedFunds,
+      Number(stats.totalRevenue) - totalCollectedFunds
     );
 
-    // 3. Count Low Stock Warning Items Natively
-    const lowStockCount = await Item.countDocuments({
-      $expr: { $lte: ["$stock", "$lowStockAlert"] },
-    });
 
-    // 4. Generate 6-Month Rolling Revenue Trend Analytics Graph
-    const halfYearAgo = new Date();
-    halfYearAgo.setMonth(halfYearAgo.getMonth() - 5);
-    halfYearAgo.setDate(1);
+    // --------------------------------------------------
+    // 4. Low Stock Items
+    // --------------------------------------------------
 
-    const trendPipeline = await Invoice.aggregate([
-      {
-        $match: {
-          status: { $ne: "Cancelled" },
-          createdAt: { $gte: halfYearAgo },
-        },
-      },
-      {
-        $group: {
-          _id: {
-            year: { $year: "$createdAt" },
-            month: { $month: "$createdAt" },
-          },
-          revenue: { $sum: "$summary.grandTotal" },
-        },
-      },
-      { $sort: { "_id.year": 1, "_id.month": 1 } },
-    ]);
+    const [lowStockRows] = await pool.query(`
+      SELECT COUNT(*) AS lowStockCount
+      FROM items
+      WHERE stock <= low_stock_alert
+    `);
+
+    const lowStockCount = Number(
+      lowStockRows[0]?.lowStockCount || 0
+    );
+
+
+    // --------------------------------------------------
+    // 5. Six-Month Revenue Trend
+    // --------------------------------------------------
+
+    const [trendRows] = await pool.query(`
+      SELECT
+        YEAR(created_at) AS year,
+        MONTH(created_at) AS month,
+        COALESCE(SUM(grand_total), 0) AS revenue
+      FROM invoices
+      WHERE
+        status <> 'Cancelled'
+        AND created_at >= DATE_FORMAT(
+          DATE_SUB(CURDATE(), INTERVAL 5 MONTH),
+          '%Y-%m-01'
+        )
+      GROUP BY
+        YEAR(created_at),
+        MONTH(created_at)
+      ORDER BY
+        YEAR(created_at),
+        MONTH(created_at)
+    `);
+
+
+    // --------------------------------------------------
+    // 6. Month Names
+    // --------------------------------------------------
 
     const monthNames = [
       "Jan",
@@ -83,27 +112,63 @@ export const getDashboardAnalytics = async (req, res) => {
       "Nov",
       "Dec",
     ];
-    const monthlyTrends = trendPipeline.map((item) => ({
-      name: `${monthNames[item._id.month - 1]} ${item._id.year}`,
-      Revenue: Number(item.revenue.toFixed(2)),
+
+
+    const monthlyTrends = trendRows.map((item) => ({
+      name: `${monthNames[Number(item.month) - 1]} ${item.year}`,
+      Revenue: Number(Number(item.revenue).toFixed(2)),
     }));
+
+
+    // --------------------------------------------------
+    // 7. Final Dashboard Response
+    // --------------------------------------------------
 
     return res.status(200).json({
       success: true,
+
       kpis: {
-        totalRevenue: Number(stats.totalRevenue.toFixed(2)),
-        accountsReceivable: Number(totalOutstandingReceivables.toFixed(2)),
-        taxLiability: Number(stats.totalGST.toFixed(2)),
+        totalRevenue: Number(
+          Number(stats.totalRevenue).toFixed(2)
+        ),
+
+        accountsReceivable: Number(
+          totalOutstandingReceivables.toFixed(2)
+        ),
+
+        taxLiability: Number(
+          Number(stats.totalGST).toFixed(2)
+        ),
+
         lowStockItems: lowStockCount,
+
         breakdown: {
-          cgst: Number(stats.totalCGST.toFixed(2)),
-          sgst: Number(stats.totalSGST.toFixed(2)),
-          igst: Number(stats.totalIGST.toFixed(2)),
+          cgst: Number(
+            Number(stats.totalCGST).toFixed(2)
+          ),
+
+          sgst: Number(
+            Number(stats.totalSGST).toFixed(2)
+          ),
+
+          igst: Number(
+            Number(stats.totalIGST).toFixed(2)
+          ),
         },
       },
+
       monthlyTrends,
     });
+
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    console.error(
+      "❌ Dashboard Analytics Error:",
+      error
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
   }
 };

@@ -1,18 +1,17 @@
 import Item from "../models/itemModel.js";
 import InventoryLog from "../models/inventoryLogModel.js";
-import mongoose from "mongoose";
+import { pool } from "../config/db.js";
 import nodemailer from "nodemailer";
-import User from "../models/userModel.js";
 
 export const processStockMovement = async (req, res) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
+  const connection = await pool.getConnection();
 
-  // Create a tracking flag outside the try block so we can read it after commit
   let lowStockAlertTriggered = false;
   let productCopy = null;
 
   try {
+    await connection.beginTransaction();
+
     const {
       productId,
       warehouseName,
@@ -22,16 +21,27 @@ export const processStockMovement = async (req, res) => {
       notes,
     } = req.body;
 
-    const product = await Item.findById(productId).session(session);
+    // Get product using the same transaction connection
+    const product = await Item.findById(productId, connection);
+
     if (!product) {
-      await session.abortTransaction();
-      session.endSession();
-      return res
-        .status(404)
-        .json({ message: "Product not found in system catalog." });
+      await connection.rollback();
+
+      return res.status(404).json({
+        message: "Product not found in system catalog.",
+      });
     }
 
     const changeQty = Number(quantity);
+
+    if (!Number.isFinite(changeQty) || changeQty <= 0) {
+      await connection.rollback();
+
+      return res.status(400).json({
+        message: "Quantity must be a valid positive number.",
+      });
+    }
+
     let stockModifier = 0;
 
     if (transactionType === "Stock In") {
@@ -41,143 +51,218 @@ export const processStockMovement = async (req, res) => {
     } else if (transactionType === "Adjustment") {
       stockModifier = changeQty;
     } else {
-      await session.abortTransaction();
-      session.endSession();
-      return res
-        .status(400)
-        .json({ message: "Invalid transaction type execution parameters." });
-    }
+      await connection.rollback();
 
-    if (product.stock + stockModifier < 0) {
-      await session.abortTransaction();
-      session.endSession();
       return res.status(400).json({
-        message: `Inadequate stock levels. Action requires ${changeQty} items, but only ${product.stock} are available.`,
+        message: "Invalid transaction type.",
       });
     }
 
-    product.stock += stockModifier;
-    await product.save({ session });
+    const currentStock = Number(product.stock);
 
-    const logEntry = await InventoryLog.create(
-      [
-        {
-          productId,
-          warehouseName: warehouseName || "Main Hub",
-          transactionType,
-          quantityChanged: stockModifier,
-          postMovementStock: product.stock,
-          reason,
-          performedBy: req.user._id,
-          notes,
-        },
-      ],
-      { session },
-    );
+    const newStock = currentStock + stockModifier;
 
-    const threshold = product.lowStockThreshold || 10;
-    if (product.stock <= threshold) {
-      lowStockAlertTriggered = true;
-      productCopy = product;
+    if (newStock < 0) {
+      await connection.rollback();
+
+      return res.status(400).json({
+        message:
+          `Inadequate stock levels. Action requires ${changeQty} items, ` +
+          `but only ${currentStock} are available.`,
+      });
     }
 
-    await session.commitTransaction();
-    session.endSession();
+    // Update item stock
+    await connection.query(
+      `
+      UPDATE items
+      SET stock = ?
+      WHERE id = ?
+      `,
+      [newStock, productId]
+    );
+
+    // Create inventory log
+    const logId = await InventoryLog.create(
+      {
+        productId,
+        warehouseName: warehouseName || "Main Hub",
+        transactionType,
+        quantityChanged: stockModifier,
+        postMovementStock: newStock,
+        reason,
+        performedBy: req.user.id,
+        notes,
+      },
+      connection
+    );
+
+    // Check low stock threshold
+    const threshold = Number(
+      product.lowStockAlert ?? 5
+    );
+
+    if (newStock <= threshold) {
+      lowStockAlertTriggered = true;
+
+      productCopy = {
+        ...product,
+        stock: newStock,
+      };
+    }
+
+    await connection.commit();
 
     return res.status(200).json({
       success: true,
-      message: `Stock level updated successfully for ${product.name}`,
-      currentStock: product.stock,
+      message:
+        `Stock level updated successfully for ${product.name}`,
+      currentStock: newStock,
       lowStockAlertTriggered,
-      log: logEntry[0],
+      logId,
     });
+
   } catch (error) {
-    if (session.inTransaction()) {
-      await session.abortTransaction();
-    }
-    session.endSession();
-    return res.status(500).json({ message: error.message });
+    await connection.rollback();
+
+    console.error(
+      "❌ Stock movement error:",
+      error
+    );
+
+    return res.status(500).json({
+      message: error.message,
+    });
+
   } finally {
-    if (lowStockAlertTriggered && productCopy) {
-      triggerLowStockEmailAlert(productCopy).catch((err) =>
-        console.error("❌ Background Mail Delivery Deferred:", err.message),
-      );
+    connection.release();
+
+    // Send email only after successful transaction
+    if (
+      lowStockAlertTriggered &&
+      productCopy
+    ) {
+      triggerLowStockEmailAlert(
+        productCopy
+      ).catch((err) => {
+        console.error(
+          "❌ Background Mail Delivery Error:",
+          err.message
+        );
+      });
     }
   }
 };
 
-export const getProductInventoryLogs = async (req, res) => {
+
+export const getProductInventoryLogs = async (
+  req,
+  res
+) => {
   try {
     const { productId } = req.params;
     const { warehouse } = req.query;
 
-    // 1. Safety Guard: Validate if the incoming string is a valid 24-character ObjectId
-    if (!mongoose.Types.ObjectId.isValid(productId)) {
-      return res.status(400).json({ 
-        success: false, 
-        message: `Invalid Product ID format requested: ${productId}` 
+    if (
+      !productId ||
+      isNaN(Number(productId))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid Product ID.",
       });
     }
 
-    // 2. Build out query filter properties
-    let filter = { productId: new mongoose.Types.ObjectId(productId) };
-    if (warehouse) filter.warehouseName = warehouse;
+    const logs =
+      await InventoryLog.findByProductId(
+        Number(productId),
+        warehouse || null
+      );
 
-    // 3. Execute the database lookups
-    const logs = await InventoryLog.find(filter)
-      .sort({ createdAt: -1 })
-      .populate("performedBy", "name email");
-
-    return res.status(200).json({ 
-      success: true, 
-      count: logs.length, 
-      data: logs 
+    return res.status(200).json({
+      success: true,
+      count: logs.length,
+      data: logs,
     });
 
   } catch (error) {
-    // 🔥 CRITICAL: This will print the exact stack trace in your terminal window running Node/Nodemon
-    console.error("❌ [Backend Inventory Logs Error Stack]:", error);
-    
-    return res.status(500).json({ 
+    console.error(
+      "❌ Inventory Logs Error:",
+      error
+    );
+
+    return res.status(500).json({
       success: false,
-      message: error.message 
+      message: error.message,
     });
   }
 };
-const triggerLowStockEmailAlert = async (product) => {
+
+
+const triggerLowStockEmailAlert = async (
+  product
+) => {
   try {
-    const transporter = nodemailer.createTransport({
-      host: process.env.MAIL_HOST,
-      port: Number(process.env.MAIL_PORT),
-      secure: true,
-      auth: {
-        user: process.env.MAIL_USERNAME,
-        pass: process.env.MAIL_PASSWORD,
-      },
-    });
+    const transporter =
+      nodemailer.createTransport({
+        host: process.env.MAIL_HOST,
+        port: Number(process.env.MAIL_PORT),
+        secure:
+          Number(process.env.MAIL_PORT) === 465,
+        auth: {
+          user: process.env.MAIL_USERNAME,
+          pass: process.env.MAIL_PASSWORD,
+        },
+      });
 
     await transporter.sendMail({
-      from: `"${process.env.MAIL_FROM_NAME}" <${process.env.MAIL_FROM_ADDRESS}>`,
-      to: process.env.MAIL_FROM_ADDRESS, // Alerts directed to inventory management admins
-      subject: `🚨 CRITICAL LOW STOCK ALERT: ${product.name}`,
+      from:
+        `"${process.env.MAIL_FROM_NAME}" <${process.env.MAIL_FROM_ADDRESS}>`,
+
+      to: process.env.MAIL_FROM_ADDRESS,
+
+      subject:
+        `🚨 CRITICAL LOW STOCK ALERT: ${product.name}`,
+
       html: `
-        <div style="font-family: Arial, sans-serif; padding: 20px; border: 2px solid #e53e3e;">
-          <h2 style="color: #e53e3e;">Low Stock Alert</h2>
-          <p>The following item has dropped below its safe operational limit:</p>
-          <p><b>Product Name:</b> ${product.name}</p>
-          <p><b>Product SKU / HSN:</b> ${product.hsnCode}</p>
-          <p style="font-size: 16px; color: #c53030;"><b>Current Warehouse Stock: Only ${product.stock} left!</b></p>
-          <p>Please log a vendor restock request immediately to prevent supply order disruption.</p>
+        <div style="font-family: Arial, sans-serif; padding: 20px;">
+          <h2>Low Stock Alert</h2>
+
+          <p>
+            The following item has dropped below
+            its safe operational limit:
+          </p>
+
+          <p>
+            <b>Product Name:</b>
+            ${product.name}
+          </p>
+
+          <p>
+            <b>Product SKU / HSN:</b>
+            ${product.hsnCode}
+          </p>
+
+          <p>
+            <b>Current Stock:</b>
+            ${product.stock}
+          </p>
+
+          <p>
+            Please restock this item.
+          </p>
         </div>
       `,
     });
+
     console.log(
-      `✉️ [Alert System] Low stock email alert sent out for ${product.name}.`,
+      `✉️ Low stock email sent for ${product.name}.`
     );
+
   } catch (error) {
     console.error(
-      "❌ [Alert System Error]: Failed to dispatch alert email:",
-      err.message,
+      "❌ Alert System Error:",
+      error.message
     );
   }
 };
