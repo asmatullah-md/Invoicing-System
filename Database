@@ -1,0 +1,231 @@
+CREATE DATABASE invoicing_system;
+
+USE invoicing_system;
+
+CREATE TABLE users (
+  id int AUTO_INCREMENT PRIMARY KEY,
+  name varchar(100) NOT NULL,
+  email varchar(255) NOT NULL,
+  password varchar(255) NOT NULL,
+  role enum('Admin','Staff','Manager','Accountant') NOT NULL DEFAULT 'Staff',
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+  updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+INSERT INTO users 
+(name, email, password, role, is_active)
+VALUES
+(
+	'Asmat',
+    'asmat123@gmail.com',
+    'Mda123',
+    'Admin',
+    TRUE
+);
+
+SELECT * FROM users;
+
+
+CREATE TABLE customers (
+  id INT AUTO_INCREMENT PRIMARY KEY ,
+  name varchar(150) NOT NULL,
+  gstin varchar(50) NOT NULL,
+  email varchar(150),
+  phone varchar(20),
+  
+  billing_street varchar(255) NOT NULL,
+  billing_city varchar(100) NOT NULL,
+  billing_state varchar(100) NOT NULL,
+  billing_zip_code varchar(20) NOT NULL,
+  
+  shipping_street varchar(255) NOT NULL,
+  shipping_city varchar(100) NOT NULL,
+  shipping_state varchar(100) NOT NULL,
+  shipping_zip_code varchar(20) NOT NULL,
+  
+  created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+  updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+INSERT INTO customers 
+(name, gstin, email, phone, billing_street, billing_city, billing_state, billing_zip_code,
+shipping_street, shipping_city, shipping_state, shipping_zip_code, created_at, updated_at)
+VALUES
+('Md Asmatullah','00AAAAA0000A0Z0','asmat@example.com','9876543210',
+ 'Park Street','Kolkata','West Bengal','700016',
+ 'Gria','Kolkata','West Bengal','700152',
+ '2026-10-06 08:44:13','2026-10-10 11:44:13');
+ 
+ SELECT * FROM customers;
+ 
+
+CREATE TABLE items (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name varchar(150) NOT NULL,
+  sku varchar(100) NOT NULL UNIQUE,
+  barcode varchar(100) UNIQUE,
+  category varchar(100) NOT NULL,
+  price decimal(12,2) NOT NULL,
+  hsn_code varchar(50) NOT NULL,
+  gst_rate decimal(5,2) NOT NULL DEFAULT '18.00',
+  stock INT NOT NULL DEFAULT '0',
+  low_stock_alert INT NOT NULL DEFAULT '5',
+  created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+  updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+INSERT INTO items 
+(name, sku, barcode, category, price, hsn_code, gst_rate, stock, low_stock_alert, created_at,updated_at)
+VALUES
+('NoteBook','1029384756','8901234567890','Stationery',100.00,'4820',18.00,104,5,
+ '2026-10-06 08:46:02','2026-10-06 11:10:39');
+ 
+SELECT * FROM items;
+ 
+SELECT *
+FROM items
+WHERE id = 1
+   OR sku = '1029384756'
+   OR barcode = '8901234567890';
+
+
+CREATE TABLE settings (
+  id int AUTO_INCREMENT PRIMARY KEY,
+  company_name varchar(200) NOT NULL,
+  gstin varchar(50) NOT NULL,
+  address varchar(500) NOT NULL,
+  state varchar(100) NOT NULL,
+  upi_vpa varchar(150),
+  created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+  updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+INSERT INTO settings
+(company_name, gstin, address, state, upi_vpa)
+VALUES
+(
+    'Ultimate Coder PVT LTD',
+    '19XXXXXXXXXX1X5',
+    '16A, Park Street, Kolkata',
+    'West Bengal',
+    'mdasmat@oksbi'
+);
+
+
+CREATE TABLE invoices (
+  id int AUTO_INCREMENT PRIMARY KEY,
+  invoice_number varchar(100) NOT NULL UNIQUE,
+  customer_id int NOT NULL,
+  customer_name varchar(150) NOT NULL,
+  customer_gstin varchar(50) NOT NULL,
+  customer_state varchar(100) NOT NULL,
+  total_taxable_amount decimal(12,2) NOT NULL DEFAULT '0.00',
+  total_cgst decimal(12,2) NOT NULL DEFAULT '0.00',
+  total_sgst decimal(12,2) NOT NULL DEFAULT '0.00',
+  total_igst decimal(12,2) NOT NULL DEFAULT '0.00',
+  total_gst decimal(12,2) NOT NULL DEFAULT '0.00',
+  grand_total decimal(12,2) NOT NULL DEFAULT '0.00',
+  status enum('Unpaid','Partially Paid','Paid','Cancelled') NOT NULL DEFAULT 'Unpaid',
+  due_date date NOT NULL,
+  qr_code_url varchar(500),
+  is_recurring BOOLEAN NOT NULL DEFAULT FALSE,
+  recurring_frequency enum('Monthly','Quarterly','Annually','None') NOT NULL DEFAULT 'None',
+  next_generation_date date,
+  end_by_date date,
+  created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+  updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE RESTRICT
+);
+
+INSERT INTO invoices VALUES
+(
+	1,
+	'abc0009',
+	1,
+	'Mohammad',
+	'00AAAAA0000A0Z0',
+	'West Bengal',
+	200.00,
+	18.00,
+	18.00,
+	0.00,
+	36.00,
+	236.00,
+	'Unpaid',
+	'2026-10-06',
+	NULL,
+    1,
+	'Monthly',
+	'2026-11-07',
+	'2027-12-31',
+	'2026-10-06 08:48:38',
+	'2026-11-27 18:30:00'
+);
+
+
+CREATE TABLE invoice_items (
+  id int AUTO_INCREMENT PRIMARY KEY,
+  invoice_id int NOT NULL,
+  product_id int NOT NULL,
+  name varchar(150) NOT NULL,
+  hsn_code varchar(50) NOT NULL,
+  quantity int NOT NULL,
+  price decimal(12,2) NOT NULL,
+  gst_rate decimal(5,2) NOT NULL,
+  taxable_amount decimal(12,2) NOT NULL,
+  gst_amount decimal(12,2) NOT NULL,
+  total_amount decimal(12,2) NOT NULL,
+  FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE,
+  FOREIGN KEY (product_id) REFERENCES items(id) ON DELETE RESTRICT
+);
+
+INSERT INTO invoice_items VALUES
+(1,11,111,'Notebook','4820',2,100.00,18.00,200.00,36.00,236.00);
+
+SELECT *
+FROM invoice_items
+WHERE id = 1
+   OR invoice_id = '11'
+   OR product_id = '111';
+
+
+CREATE TABLE payments (
+  id int AUTO_INCREMENT PRIMARY KEY,
+  invoice_id int NOT NULL,
+  amount_paid decimal(12,2) NOT NULL,
+  payment_method enum('Cash','NEFT','RTGS','IMPS','UPI','Cheque','Razorpay') NOT NULL,
+  transaction_reference varchar(255),
+  payment_date datetime DEFAULT CURRENT_TIMESTAMP,
+  status enum('Captured','Refunded') DEFAULT 'Captured',
+  collected_by int NOT NULL,
+  notes text,
+  created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+  updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (invoice_id) REFERENCES invoices (id) ON DELETE RESTRICT,
+  FOREIGN KEY (collected_by) REFERENCES users (id) ON DELETE RESTRICT
+);
+
+INSERT INTO payments VALUES
+(1,5,100.00,'UPI','DEMO-UPI-001','2026-10-06 16:22:25','Captured',13,'Demo payment','2026-10-06 10:52:25','2026-10-06 10:52:25'),
+(2,5,100.00,'UPI','DEMO-UPI-002','2026-10-06 16:26:28','Captured',13,'Demo payment','2026-10-06 10:56:28','2026-10-06 10:56:28');
+
+
+CREATE TABLE inventory_logs (
+  id int AUTO_INCREMENT PRIMARY KEY ,
+  product_id int NOT NULL,
+  warehouse_name varchar(100) NOT NULL DEFAULT 'Main Hub',
+  transaction_type enum('Stock In','Stock Out','Adjustment') NOT NULL,
+  quantity_changed decimal(10,2) NOT NULL,
+  post_movement_stock decimal(10,2) NOT NULL,
+  reason enum('Supplier Purchase','Customer Sale','Damaged Goods','Audit Correction','Internal Use') NOT NULL,
+  performed_by int NOT NULL,
+  notes text,
+  created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+  updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (product_id) REFERENCES items(id) ON DELETE RESTRICT,
+  FOREIGN KEY (performed_by) REFERENCES users(id) ON DELETE RESTRICT
+);
+
+INSERT INTO inventory_logs VALUES
+(1,1,'Main Hub','Stock In',10.00,104.00,'Supplier Purchase',13,'Inventory migration test','2026-10-06 11:10:39','2026-10-07 10:01:19');
