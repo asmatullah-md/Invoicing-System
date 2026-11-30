@@ -115,7 +115,7 @@ The application uses a MySQL database named `invoicing_system`, consisting of ei
 ## 📁 Project Structure
 
 The project is organized into separate frontend and backend directories.
-
+```
 Invoicing-System/
 │
 ├── frontend/
@@ -137,3 +137,4 @@ Invoicing-System/
 ├── Database
 │   
 └── README.md
+```
