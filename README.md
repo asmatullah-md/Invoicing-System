@@ -1,4 +1,4 @@
-# 🧾 Invoicing System
+# Invoicing System
 
 A full-stack invoicing and billing management application built to simplify business operations, including customer management, product management, GST-based invoice generation, payment tracking, and inventory management.
 
@@ -116,7 +116,6 @@ The application uses a MySQL database named `invoicing_system`, consisting of ei
 
 The project is organized into separate frontend and backend directories.
 
-```text
 Invoicing-System/
 │
 ├── frontend/
@@ -135,15 +134,6 @@ Invoicing-System/
 │   ├── package.json
 │   └── server.js
 │
-├── database/
-│   ├── users.sql
-│   ├── customers.sql
-│   ├── items.sql
-│   ├── settings.sql
-│   ├── invoices.sql
-│   ├── invoice_items.sql
-│   ├── payments.sql
-│   └── inventory_logs.sql
-│
+├── Database
+│   
 └── README.md
-```
